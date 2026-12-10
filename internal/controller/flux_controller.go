@@ -194,7 +194,7 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 		})
 	}
 
-	if err := r.configureCA(controllerCluster, pc, &fluxVersion); err != nil {
+	if err = r.addProviderValues(&fluxVersion, pc, controllerCluster, controllerNamespace); err != nil {
 		return nil, err
 	}
 
@@ -220,6 +220,37 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 	addCleaners(mgr, platformCluster, controllerCluster, helmValues, prefixedChartPullSecret, pc.Spec.CABundleRef != nil, controllersOnPlatform)
 
 	return mgr, nil
+}
+
+// addProviderValues injects provider-managed additions into the Flux Helm values: an optional
+// custom CA bundle (syncing the CA ConfigMap to the controller cluster) and the TUF_ROOT env default
+// that lets source-controller run keyless cosign verification on its read-only root filesystem.
+func (r *FluxReconciler) addProviderValues(fluxVersion *apiv1alpha1.FluxVersion, pc *apiv1alpha1.ProviderConfig, controllerCluster flux.ManagedCluster, targetNamespace string) error {
+	var err error
+	if pc.Spec.CABundleRef != nil {
+		// add custom ca volume, volumeMount and envVar to helm values
+		fluxVersion.Values, err = flux.AddCAToHelmValues(fluxVersion.Values, pc.Spec.CABundleRef)
+		if err != nil {
+			return fmt.Errorf("failed to add ca volume to helm values: %w", err)
+		}
+
+		// Sync ca configmap from platform cluster to controller cluster
+		flux.ManageCaConfigMap(controllerCluster, pc.Spec.CABundleRef.LocalObjectReference, flux.ConfigMapCopyConfig{
+			SourceClient:    r.PlatformCluster.Client(),
+			SourceNamespace: r.PodNamespace,
+			TargetNamespace: targetNamespace,
+			TargetName:      flux.CustomCABundleConfigMapName,
+		})
+	}
+
+	// Ensure source-controller can write the sigstore TUF cache under its read-only rootfs,
+	// so keyless cosign verification of OCIRepositories works out of the box.
+	fluxVersion.Values, err = flux.AddTUFRootToHelmValues(fluxVersion.Values)
+	if err != nil {
+		return fmt.Errorf("failed to add TUF_ROOT to helm values: %w", err)
+	}
+
+	return nil
 }
 
 func selectFluxVersion(requestedVersion string, pc *apiv1alpha1.ProviderConfig) (apiv1alpha1.FluxVersion, error) {
@@ -293,28 +324,6 @@ func (r *FluxReconciler) configureRemoteVersion(ctx context.Context, active bool
 	}
 	version.Values, err = flux.ConfigureRemoteMCPControllers(version.Values, flux.RemoteCredentialName, namespace, hash)
 	return err
-}
-
-func (r *FluxReconciler) configureCA(controllerCluster flux.ManagedCluster, pc *apiv1alpha1.ProviderConfig, fluxVersion *apiv1alpha1.FluxVersion) error {
-	if pc.Spec.CABundleRef != nil {
-		// add custom ca volume, volumeMount and envVar to helm values
-		var err error
-		fluxVersion.Values, err = flux.AddCAToHelmValues(fluxVersion.Values, pc.Spec.CABundleRef)
-		if err != nil {
-			return fmt.Errorf("failed to add ca volume to helm values: %w", err)
-		}
-
-		// Sync ca configmap from platform cluster to MCP
-		flux.ManageCaConfigMap(controllerCluster, pc.Spec.CABundleRef.LocalObjectReference, flux.ConfigMapCopyConfig{
-			SourceClient:    r.PlatformCluster.Client(),
-			SourceNamespace: r.PodNamespace,
-			TargetNamespace: controllerCluster.GetDefaultNamespace(),
-			TargetName:      flux.CustomCABundleConfigMapName,
-		})
-
-	}
-
-	return nil
 }
 
 func addCleaners(mgr flux.Manager, platformCluster, controllerCluster flux.ManagedCluster, helmValues *flux.HelmValues, prefixedChartPullSecret string, hasCA, controllersOnPlatform bool) {

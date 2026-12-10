@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		Operator: setup.OpenMCPOperatorSetup{
 			Name: "openmcp-operator",
 			// renovate: datasource=docker depName=ghcr.io/openmcp-project/images/openmcp-operator
-			Image:        "ghcr.io/openmcp-project/images/openmcp-operator:v1.4.1",
+			Image:        "ghcr.io/openmcp-project/images/openmcp-operator:v1.4.6",
 			Environment:  "debug",
 			PlatformName: "platform",
 		},
@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 			{
 				Name: "kind",
 				// renovate: datasource=docker depName=ghcr.io/openmcp-project/images/cluster-provider-kind
-				Image: "ghcr.io/openmcp-project/images/cluster-provider-kind:v0.6.0",
+				Image: "ghcr.io/openmcp-project/images/cluster-provider-kind:v0.7.6",
 			},
 		},
 		ServiceProviders: []providers.ServiceProviderSetup{
