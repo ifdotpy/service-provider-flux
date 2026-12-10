@@ -78,8 +78,32 @@ func ConfigureRemoteMCPControllers(values *apiextensionsv1.JSON, credentialSecre
 	}
 	mount := corev1.VolumeMount{Name: remoteplacement.KubeconfigVolumeName, MountPath: remoteplacement.KubeconfigMountPath, ReadOnly: true}
 	env := corev1.EnvVar{Name: "KUBECONFIG", Value: remoteplacement.KubeconfigFilePath}
+	// Flux controllers enable leader election without a --leader-election-namespace flag and read
+	// /var/run/secrets/kubernetes.io/serviceaccount/namespace. Project only metadata.namespace via
+	// downwardAPI so leader election works while automountServiceAccountToken stays false (no token).
+	nsVolume := corev1.Volume{
+		Name: "pod-namespace",
+		VolumeSource: corev1.VolumeSource{
+			DownwardAPI: &corev1.DownwardAPIVolumeSource{
+				Items: []corev1.DownwardAPIVolumeFile{
+					{
+						Path:     "namespace",
+						FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.namespace"},
+					},
+				},
+			},
+		},
+	}
+	nsMount := corev1.VolumeMount{
+		Name:      "pod-namespace",
+		MountPath: "/var/run/secrets/kubernetes.io/serviceaccount",
+		ReadOnly:  true,
+	}
 	for _, name := range fluxControllers {
 		if err := addPodConfigToController(root, name, volume, mount, env); err != nil {
+			return nil, err
+		}
+		if err := addVolumeToController(root, name, nsVolume, nsMount); err != nil {
 			return nil, err
 		}
 		if err := setCredentialAnnotation(root, name, credentialHash); err != nil {
@@ -420,6 +444,27 @@ func disableServiceAccountAutomount(root map[string]json.RawMessage, name string
 	}
 	serviceAccount["automount"] = json.RawMessage("false")
 	controller["serviceAccount"], _ = json.Marshal(serviceAccount)
+	root[name], _ = json.Marshal(controller)
+	return nil
+}
+
+func addVolumeToController(root map[string]json.RawMessage, name string, volume corev1.Volume, mount corev1.VolumeMount) error {
+	var controller map[string]json.RawMessage
+	if err := json.Unmarshal(root[name], &controller); err != nil {
+		return err
+	}
+	var volumes []corev1.Volume
+	var volumeMounts []corev1.VolumeMount
+	if err := unmarshalIfPresent(controller, "volumes", &volumes); err != nil {
+		return fmt.Errorf("failed to unmarshal %s.volumes: %w", name, err)
+	}
+	if err := unmarshalIfPresent(controller, "volumeMounts", &volumeMounts); err != nil {
+		return fmt.Errorf("failed to unmarshal %s.volumeMounts: %w", name, err)
+	}
+	volumes = removeConflictingVolumesAndAppend(volumes, volume)
+	volumeMounts = removeConflictingVolumeMountsAndAppend(volumeMounts, mount)
+	controller["volumes"], _ = json.Marshal(volumes)
+	controller["volumeMounts"], _ = json.Marshal(volumeMounts)
 	root[name], _ = json.Marshal(controller)
 	return nil
 }

@@ -163,6 +163,7 @@ func TestConfigureRemoteMCPControllers(t *testing.T) {
 			"items":      []any{map[string]any{"key": "kubeconfig", "path": "kubeconfig"}},
 		})
 		assertNamedValue(t, controller["volumeMounts"], remoteplacement.KubeconfigVolumeName, "mountPath", remoteplacement.KubeconfigMountPath)
+		assertNamedValue(t, controller["volumeMounts"], "pod-namespace", "mountPath", "/var/run/secrets/kubernetes.io/serviceaccount")
 		assert.Equal(t, "credential-hash", controller["annotations"].(map[string]any)[remoteplacement.CredentialHashAnnotation])
 		assert.Equal(t, false, controller["serviceAccount"].(map[string]any)["automount"])
 	}
