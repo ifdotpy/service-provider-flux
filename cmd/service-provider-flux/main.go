@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openmcp-project/service-provider-flux/internal/onboarding"
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 
 	helmv2 "github.com/fluxcd/helm-controller/api/v2"
 	sourcev1 "github.com/fluxcd/source-controller/api/v1"
@@ -147,7 +147,7 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
-	flag.StringVar(&servicePlacement, "service-controller-cluster", string(controller.PlacementMCP),
+	flag.StringVar(&servicePlacement, "service-controller-cluster", string(remoteplacement.PlacementMCP),
 		"Cluster where the managed service controllers run: mcp or platform")
 
 	flag.StringVar(&onboardingSecretLabel, "onboarding-kubeconfig-label", "", "Watch labelled kubeconfig Secrets in the pod namespace instead of requesting one onboarding cluster")
@@ -161,7 +161,7 @@ func main() {
 	}
 
 	flag.Parse()
-	controllerCluster := controller.Placement(servicePlacement)
+	controllerCluster := remoteplacement.Placement(servicePlacement)
 	if err := controllerCluster.Validate(); err != nil {
 		setupLog.Error(err, "invalid service controller cluster")
 		os.Exit(1)
@@ -320,7 +320,7 @@ func main() {
 	}
 	// end sp specifics
 
-	mgr, multiMgr, err := onboarding.NewManagers(platformCluster, onboardingCluster, podNamespace, onboardingSecretLabel, ctrl.Options{
+	mgr, multiMgr, err := remoteplacement.NewOnboardingManagers(platformCluster, onboardingCluster, podNamespace, onboardingSecretLabel, ctrl.Options{
 		Scheme:                 onboardingScheme,
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
@@ -410,7 +410,7 @@ func main() {
 		AdvancedClusterAccessReconciler(car)
 
 	if multiMgr != nil {
-		spr := reconcilerBuilder.MulticlusterAccessKey(onboarding.RegisteredNamespaceAccessKey).MustBuildMulticluster()
+		spr := reconcilerBuilder.MulticlusterAccessKey(remoteplacement.RegisteredNamespaceAccessKey).MustBuildMulticluster()
 		err = spr.SetupWithMulticlusterManager(multiMgr, providerName)
 	} else {
 		spr := reconcilerBuilder.OnboardingCluster(onboardingCluster).MustBuild()

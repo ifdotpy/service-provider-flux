@@ -18,7 +18,6 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"reflect"
@@ -35,6 +34,7 @@ import (
 	ctrlerrors "github.com/openmcp-project/controller-utils/pkg/errors"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider"
 	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/clusteraccess"
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	libutils "github.com/openmcp-project/openmcp-operator/lib/utils"
 
 	apiv1alpha1 "github.com/openmcp-project/service-provider-flux/api/v1alpha1"
@@ -42,25 +42,6 @@ import (
 )
 
 const conditionReasonError = "ReconcileError"
-
-// Placement selects where the managed service controllers are installed.
-type Placement string
-
-const (
-	// PlacementMCP installs the service controllers on the managed control plane.
-	PlacementMCP Placement = "mcp"
-	// PlacementPlatform installs the service controllers on the existing platform cluster.
-	// The controllers use the MCP access credential as their kubeconfig.
-	PlacementPlatform Placement = "platform"
-)
-
-// Validate checks whether the controller cluster value is supported.
-func (c Placement) Validate() error {
-	if c != PlacementMCP && c != PlacementPlatform {
-		return fmt.Errorf("service controller cluster must be %q or %q, got %q", PlacementMCP, PlacementPlatform, c)
-	}
-	return nil
-}
 
 // ErrManagedResources is an end-user facing error if errors are present inside Flux.Status.ManagedResources
 var ErrManagedResources = errors.New("resources contain reconcile errors")
@@ -74,7 +55,7 @@ type FluxReconciler struct {
 	// PodNamespace is the namespace where this controller is deployed in.
 	PodNamespace string
 	// Placement selects where the managed Flux controllers run.
-	Placement Placement
+	Placement remoteplacement.Placement
 }
 
 // CreateOrUpdate is called on every add or update event
@@ -166,7 +147,7 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 
 	// Create managed clusters
 	platformCluster := flux.NewManagedCluster(r.PlatformCluster, r.PlatformCluster.RESTConfig(), tenantNamespace, flux.PlatformCluster)
-	controllersOnPlatform := r.Placement == PlacementPlatform
+	controllersOnPlatform := r.Placement.IsPlatform()
 
 	// Support namespace override from Helm values
 	fluxNamespace := installationNamespace(flux.DefaultFluxNamespace, helmValues.NamespaceOverride, tenantNamespace, controllersOnPlatform)
@@ -241,18 +222,6 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 	return mgr, nil
 }
 
-func (r *FluxReconciler) mcpCredentialHash(ctx context.Context, key client.ObjectKey) (string, error) {
-	secret := &corev1.Secret{}
-	if err := r.PlatformCluster.Client().Get(ctx, key, secret); err != nil {
-		return "", fmt.Errorf("failed to read MCP access credential: %w", err)
-	}
-	kubeconfig, ok := secret.Data["kubeconfig"]
-	if !ok || len(kubeconfig) == 0 {
-		return "", fmt.Errorf("MCP access credential %s does not contain kubeconfig", key)
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(kubeconfig)), nil
-}
-
 func selectFluxVersion(requestedVersion string, pc *apiv1alpha1.ProviderConfig) (apiv1alpha1.FluxVersion, error) {
 	for _, configVersion := range pc.Spec.Versions {
 		if configVersion.Version == requestedVersion {
@@ -317,7 +286,7 @@ func (r *FluxReconciler) configureRemoteVersion(ctx context.Context, active bool
 	hash := ""
 	var err error
 	if active {
-		hash, err = r.mcpCredentialHash(ctx, key)
+		_, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
 		if err != nil {
 			return err
 		}

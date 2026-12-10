@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -156,13 +157,13 @@ func TestConfigureRemoteMCPControllers(t *testing.T) {
 	for _, name := range []string{"sourceController", "kustomizeController", "helmController"} {
 		controller := root[name].(map[string]any)
 		assert.NotContains(t, controller, "create")
-		assertNamedValue(t, controller["extraEnv"], "KUBECONFIG", "value", remoteMCPKubeconfigPath)
-		assertNamedValue(t, controller["volumes"], remoteMCPKubeconfigVolume, "secret", map[string]any{
+		assertNamedValue(t, controller["extraEnv"], "KUBECONFIG", "value", remoteplacement.KubeconfigFilePath)
+		assertNamedValue(t, controller["volumes"], remoteplacement.KubeconfigVolumeName, "secret", map[string]any{
 			"secretName": "mcp-access",
 			"items":      []any{map[string]any{"key": "kubeconfig", "path": "kubeconfig"}},
 		})
-		assertNamedValue(t, controller["volumeMounts"], remoteMCPKubeconfigVolume, "mountPath", "/etc/open-control-plane/mcp")
-		assert.Equal(t, "credential-hash", controller["annotations"].(map[string]any)[credentialHashAnnotation])
+		assertNamedValue(t, controller["volumeMounts"], remoteplacement.KubeconfigVolumeName, "mountPath", remoteplacement.KubeconfigMountPath)
+		assert.Equal(t, "credential-hash", controller["annotations"].(map[string]any)[remoteplacement.CredentialHashAnnotation])
 	}
 
 	source := root["sourceController"].(map[string]any)

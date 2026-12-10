@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
@@ -32,10 +33,6 @@ const (
 
 	// CustomCABundleConfigMapName is the fixed name for the copied CA bundle ConfigMap on the MCP cluster.
 	CustomCABundleConfigMapName = "custom-ca-bundle"
-
-	remoteMCPKubeconfigVolume = "mcp-kubeconfig"
-	remoteMCPKubeconfigPath   = "/etc/open-control-plane/mcp/kubeconfig"
-	credentialHashAnnotation  = "open-control-plane.io/mcp-credential-hash"
 )
 
 // certDirectories contains a list of places where the default system certs are stored in addition to caBundleMountDir
@@ -61,14 +58,14 @@ func ConfigureRemoteMCPControllers(values *apiextensionsv1.JSON, credentialSecre
 		return nil, err
 	}
 	volume := corev1.Volume{
-		Name: remoteMCPKubeconfigVolume,
+		Name: remoteplacement.KubeconfigVolumeName,
 		VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
 			SecretName: credentialSecret,
-			Items:      []corev1.KeyToPath{{Key: "kubeconfig", Path: "kubeconfig"}},
+			Items:      []corev1.KeyToPath{{Key: remoteplacement.KubeconfigSecretKey, Path: remoteplacement.KubeconfigSecretKey}},
 		}},
 	}
-	mount := corev1.VolumeMount{Name: remoteMCPKubeconfigVolume, MountPath: "/etc/open-control-plane/mcp", ReadOnly: true}
-	env := corev1.EnvVar{Name: "KUBECONFIG", Value: remoteMCPKubeconfigPath}
+	mount := corev1.VolumeMount{Name: remoteplacement.KubeconfigVolumeName, MountPath: remoteplacement.KubeconfigMountPath, ReadOnly: true}
+	env := corev1.EnvVar{Name: "KUBECONFIG", Value: remoteplacement.KubeconfigFilePath}
 	for _, name := range fluxControllers {
 		if err := addPodConfigToController(root, name, volume, mount, env); err != nil {
 			return nil, err
@@ -321,7 +318,7 @@ func setCredentialAnnotation(root map[string]json.RawMessage, name, credentialHa
 	if annotations == nil {
 		annotations = map[string]string{}
 	}
-	annotations[credentialHashAnnotation] = credentialHash
+	annotations[remoteplacement.CredentialHashAnnotation] = credentialHash
 	controller["annotations"], _ = json.Marshal(annotations)
 	root[name], _ = json.Marshal(controller)
 	return nil

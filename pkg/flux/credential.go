@@ -15,8 +15,8 @@ package flux
 
 import (
 	"context"
-	"fmt"
 
+	"github.com/openmcp-project/opencontrolplane-runtime/pkg/serviceprovider/remoteplacement"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -30,17 +30,13 @@ const RemoteCredentialName = "sp-flux-mcp-access"
 func ManageMCPCredential(cluster ManagedCluster, source client.Client, key client.ObjectKey) ManagedObject {
 	object := NewManagedObject(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: RemoteCredentialName, Namespace: cluster.GetDefaultNamespace()}}, ManagedObjectContext{
 		ReconcileFunc: func(ctx context.Context, object client.Object) error {
-			original := &corev1.Secret{}
-			if err := source.Get(ctx, key, original); err != nil {
+			data, _, err := remoteplacement.ReadCredential(ctx, source, key)
+			if err != nil {
 				return err
-			}
-			data := original.Data["kubeconfig"]
-			if len(data) == 0 {
-				return fmt.Errorf("MCP credential does not contain kubeconfig")
 			}
 			secret := object.(*corev1.Secret)
 			secret.Type = corev1.SecretTypeOpaque
-			secret.Data = map[string][]byte{"kubeconfig": append([]byte(nil), data...)}
+			secret.Data = map[string][]byte{remoteplacement.KubeconfigSecretKey: data}
 			return nil
 		}, DeletionPolicy: Delete, StatusFunc: SecretStatus,
 	})
