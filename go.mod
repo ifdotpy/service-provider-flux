@@ -138,4 +138,4 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace github.com/openmcp-project/opencontrolplane-runtime => github.com/ifdotpy/opencontrolplane-runtime v1.3.2-0.20261210140106-e6cd61fa8d9f
+replace github.com/openmcp-project/opencontrolplane-runtime => github.com/ifdotpy/opencontrolplane-runtime v1.3.2-0.20261210142029-0c0e9b55d3a1

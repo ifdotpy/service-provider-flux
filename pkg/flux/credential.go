@@ -43,3 +43,19 @@ func ManageMCPCredential(cluster ManagedCluster, source client.Client, key clien
 	cluster.AddObject(object)
 	return object
 }
+
+// ManageMCPCredentialBytes writes a pre-read MCP kubeconfig snapshot so the
+// copied Secret and the HelmRelease credential-hash annotation stay consistent.
+func ManageMCPCredentialBytes(cluster ManagedCluster, kubeconfig []byte) ManagedObject {
+	copied := append([]byte(nil), kubeconfig...)
+	object := NewManagedObject(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: RemoteCredentialName, Namespace: cluster.GetDefaultNamespace()}}, ManagedObjectContext{
+		ReconcileFunc: func(_ context.Context, object client.Object) error {
+			secret := object.(*corev1.Secret)
+			secret.Type = corev1.SecretTypeOpaque
+			secret.Data = map[string][]byte{remoteplacement.KubeconfigSecretKey: append([]byte(nil), copied...)}
+			return nil
+		}, DeletionPolicy: Delete, StatusFunc: SecretStatus,
+	})
+	cluster.AddObject(object)
+	return object
+}

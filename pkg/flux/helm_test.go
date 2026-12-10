@@ -164,6 +164,7 @@ func TestConfigureRemoteMCPControllers(t *testing.T) {
 		})
 		assertNamedValue(t, controller["volumeMounts"], remoteplacement.KubeconfigVolumeName, "mountPath", remoteplacement.KubeconfigMountPath)
 		assert.Equal(t, "credential-hash", controller["annotations"].(map[string]any)[remoteplacement.CredentialHashAnnotation])
+		assert.Equal(t, false, controller["serviceAccount"].(map[string]any)["automount"])
 	}
 
 	source := root["sourceController"].(map[string]any)

@@ -85,6 +85,9 @@ func ConfigureRemoteMCPControllers(values *apiextensionsv1.JSON, credentialSecre
 		if err := setCredentialAnnotation(root, name, credentialHash); err != nil {
 			return nil, err
 		}
+		if err := disableServiceAccountAutomount(root, name); err != nil {
+			return nil, err
+		}
 	}
 	root["installCRDs"] = json.RawMessage("false")
 	root["namespaceOverride"], _ = json.Marshal(namespace)
@@ -399,6 +402,24 @@ func setCredentialAnnotation(root map[string]json.RawMessage, name, credentialHa
 	}
 	annotations[remoteplacement.CredentialHashAnnotation] = credentialHash
 	controller["annotations"], _ = json.Marshal(annotations)
+	root[name], _ = json.Marshal(controller)
+	return nil
+}
+
+func disableServiceAccountAutomount(root map[string]json.RawMessage, name string) error {
+	var controller map[string]json.RawMessage
+	if err := json.Unmarshal(root[name], &controller); err != nil {
+		return err
+	}
+	serviceAccount := map[string]json.RawMessage{}
+	if err := unmarshalIfPresent(controller, "serviceAccount", &serviceAccount); err != nil {
+		return fmt.Errorf("invalid %s.serviceAccount: %w", name, err)
+	}
+	if serviceAccount == nil {
+		serviceAccount = map[string]json.RawMessage{}
+	}
+	serviceAccount["automount"] = json.RawMessage("false")
+	controller["serviceAccount"], _ = json.Marshal(serviceAccount)
 	root[name], _ = json.Marshal(controller)
 	return nil
 }

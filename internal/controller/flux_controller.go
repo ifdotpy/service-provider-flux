@@ -155,9 +155,16 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 	mcpCluster := flux.NewManagedCluster(clusters.MCPCluster, clusters.MCPCluster.RESTConfig(), mcpNamespace, flux.ManagedControlPlane)
 	var remoteNamespace flux.ManagedObject
 	var credential flux.ManagedObject
+	var remoteCredentialBytes []byte
 
 	if controllersOnPlatform {
-		if err := r.configureRemoteVersion(ctx, obj.DeletionTimestamp.IsZero(), &fluxVersion, tenantNamespace, clusters.MCPAccessSecretKey); err != nil {
+		for _, secret := range helmValues.ImagePullSecrets {
+			if secret.Name == flux.RemoteCredentialName {
+				return nil, fmt.Errorf("imagePullSecret %q collides with reserved MCP credential secret name", secret.Name)
+			}
+		}
+		remoteCredentialBytes, err = r.configureRemoteVersion(ctx, obj.DeletionTimestamp.IsZero(), &fluxVersion, tenantNamespace, clusters.MCPAccessSecretKey)
+		if err != nil {
 			return nil, err
 		}
 		remoteNamespace = flux.ManageNamespace(mcpCluster, tenantNamespace)
@@ -168,7 +175,11 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 	controllerNamespace := fluxNamespace
 	if controllersOnPlatform {
 		controllerCluster = platformCluster
-		credential = flux.ManageMCPCredential(controllerCluster, r.PlatformCluster.Client(), clusters.MCPAccessSecretKey)
+		if len(remoteCredentialBytes) > 0 {
+			credential = flux.ManageMCPCredentialBytes(controllerCluster, remoteCredentialBytes)
+		} else {
+			credential = flux.ManageMCPCredential(controllerCluster, r.PlatformCluster.Client(), clusters.MCPAccessSecretKey)
+		}
 		controllerNamespace = tenantNamespace
 	}
 	flux.ManagePullSecrets(controllerCluster, helmValues.ImagePullSecrets, flux.SecretCopyConfig{
@@ -183,6 +194,9 @@ func (r *FluxReconciler) createObjectManager(ctx context.Context, obj *apiv1alph
 		prefixedChartPullSecret, err = flux.PrefixSecretName(fluxVersion.ChartPullSecret)
 		if err != nil {
 			return nil, fmt.Errorf("error generating secret name: %w", err)
+		}
+		if controllersOnPlatform && prefixedChartPullSecret == flux.RemoteCredentialName {
+			return nil, fmt.Errorf("chartPullSecret %q collides with reserved MCP credential secret name %q", fluxVersion.ChartPullSecret, flux.RemoteCredentialName)
 		}
 		flux.ManagePullSecrets(platformCluster, []corev1.LocalObjectReference{
 			{Name: fluxVersion.ChartPullSecret},
@@ -313,17 +327,18 @@ func installationNamespace(defaultNamespace, override, tenantNamespace string, o
 	return defaultNamespace
 }
 
-func (r *FluxReconciler) configureRemoteVersion(ctx context.Context, active bool, version *apiv1alpha1.FluxVersion, namespace string, key client.ObjectKey) error {
+func (r *FluxReconciler) configureRemoteVersion(ctx context.Context, active bool, version *apiv1alpha1.FluxVersion, namespace string, key client.ObjectKey) ([]byte, error) {
+	var data []byte
 	hash := ""
 	var err error
 	if active {
-		_, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
+		data, hash, err = remoteplacement.ReadCredential(ctx, r.PlatformCluster.Client(), key)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	version.Values, err = flux.ConfigureRemoteMCPControllers(version.Values, flux.RemoteCredentialName, namespace, hash)
-	return err
+	return data, err
 }
 
 func addCleaners(mgr flux.Manager, platformCluster, controllerCluster flux.ManagedCluster, helmValues *flux.HelmValues, prefixedChartPullSecret string, hasCA, controllersOnPlatform bool) {
